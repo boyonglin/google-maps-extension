@@ -2045,6 +2045,32 @@ describe("background.js", () => {
       );
     });
 
+    test("should preserve data-group-name attribute on summary ul regardless of attribute order", async () => {
+      const sendResponse = jest.fn();
+      const request = {
+        action: "summarizeApi",
+        text: "Content",
+        apiKey: "test-key",
+        url: "https://example.com",
+      };
+      const html =
+        'Here you go:\n<ul data-group-name="台北約會餐廳" class="list-group d-flex"><li class="summary-list"><span>培皮諾小館</span></li></ul>\nEnjoy!';
+
+      mockFetch.mockResolvedValue({
+        json: () =>
+          Promise.resolve({
+            candidates: [{ content: { parts: [{ text: html }] } }],
+          }),
+      });
+
+      listeners.onMessage[GEMINI_API_LISTENER](request, {}, sendResponse);
+      await flushPromises();
+
+      expect(sendResponse).toHaveBeenCalledWith(
+        '<ul data-group-name="台北約會餐廳" class="list-group d-flex"><li class="summary-list"><span>培皮諾小館</span></li></ul>'
+      );
+    });
+
     test("should use file_data format only for summarizeVideo, never summarizeApi", async () => {
       mockFetch.mockResolvedValue({
         json: () =>

@@ -654,6 +654,7 @@ describe("Popup reducer architecture", () => {
         lastActiveTab: "history",
         searchHistoryList: [],
         summaryList: [{ name: "Taipei 101", clue: "Taipei" }],
+        summaryGroupName: " ✨  台北景點  ",
         timestamp: now - 1000,
         geminiApiKey: "key",
       },
@@ -663,7 +664,11 @@ describe("Popup reducer architecture", () => {
     state.dispatch({ type: "SET_ACTIVE_TAB", tab: "gemini" });
     expect(state.getSnapshot()).toMatchObject({
       activeTab: "gemini",
-      summary: { phase: "ready", items: [{ name: "Taipei 101", clue: "Taipei" }] },
+      summary: {
+        phase: "ready",
+        items: [{ name: "Taipei 101", clue: "Taipei" }],
+        groupName: "台北景點",
+      },
     });
   });
 

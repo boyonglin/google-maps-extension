@@ -257,6 +257,7 @@ async function hydratePopup() {
     searchHistoryList: warmState.searchHistoryList || [],
     favoriteList: warmState.favoriteList || [],
     summaryList: warmState.summaryList || [],
+    summaryGroupName: warmState.summaryGroupName || "",
     timestamp: warmState.timestamp ?? null,
     lastActiveTab: warmState.lastActiveTab,
     geminiApiKey: warmState.geminiApiKey || "",
@@ -264,14 +265,17 @@ async function hydratePopup() {
     now: Date.now(),
   };
 
-  const hadPersistedSummary = payload.summaryList.length > 0 || payload.timestamp != null;
+  const hadPersistedSummary =
+    payload.summaryList.length > 0 ||
+    payload.timestamp != null ||
+    Boolean(payload.summaryGroupName);
   const timestamp = Number(payload.timestamp);
   const persistedSummaryIsValid = State.isSummaryFresh(payload.summaryList, timestamp, payload.now);
 
   state.dispatch({ type: "HYDRATE", payload });
 
   if (hadPersistedSummary && !persistedSummaryIsValid) {
-    chrome.storage.local.remove(["summaryList", "timestamp"]);
+    chrome.storage.local.remove(["summaryList", "summaryGroupName", "timestamp"]);
   }
 
   gemini.fetchAPIKey(payload.geminiApiKey);
@@ -443,10 +447,16 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     state.dispatch({ type: "HISTORY_SET", items: changes.searchHistoryList.newValue || [] });
   }
 
-  if (changes.summaryList) {
+  if (changes.summaryList || changes.summaryGroupName) {
+    const nextGroupName = changes.summaryGroupName
+      ? changes.summaryGroupName.newValue || ""
+      : state.getSnapshot().summary.groupName;
     state.dispatch({
       type: "SUMMARY_STORAGE_SET",
-      items: changes.summaryList.newValue || [],
+      items: changes.summaryList
+        ? changes.summaryList.newValue || []
+        : state.getSnapshot().summary.items,
+      groupName: nextGroupName,
       timestamp: changes.timestamp?.newValue ?? state.getSnapshot().summary.timestamp,
     });
   }

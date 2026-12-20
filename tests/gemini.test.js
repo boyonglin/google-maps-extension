@@ -470,7 +470,11 @@ describe("Gemini Component", () => {
 
       clearButtonSummary.click();
 
-      expect(chrome.storage.local.remove).toHaveBeenCalledWith(["summaryList", "timestamp"]);
+      expect(chrome.storage.local.remove).toHaveBeenCalledWith([
+        "summaryList",
+        "summaryGroupName",
+        "timestamp",
+      ]);
       expect(state.getSnapshot().summary.phase).toBe("empty");
       expect(summaryListContainer.innerHTML).toBe("");
       expect(geminiEmptyMessage.innerText).toBe("No summaries yet");
@@ -509,6 +513,34 @@ describe("Gemini Component", () => {
 
         expect(undoButtonSummary.classList.contains("d-none")).toBe(true);
         expect(apiButton.classList.contains("d-none")).toBe(false);
+      });
+
+      test("should restore the summary, groupName, and storage when Undo is clicked", () => {
+        favorite.createFavoriteIcon.mockReturnValue(document.createElement("i"));
+        const timestamp = Date.now();
+        const items = [{ name: "Place", clue: "Info" }];
+        state.dispatch({
+          type: "SUMMARY_STORAGE_SET",
+          items,
+          groupName: "台北約會餐廳",
+          timestamp,
+          now: timestamp,
+        });
+
+        clearButtonSummary.click();
+        expect(state.getSnapshot().summary.phase).toBe("empty");
+        expect(state.getSnapshot().summary.groupName).toBe("");
+
+        undoButtonSummary.click();
+
+        expect(chrome.storage.local.set).toHaveBeenCalledWith({
+          summaryList: items,
+          summaryGroupName: "台北約會餐廳",
+          timestamp,
+        });
+        expect(state.getSnapshot().summary.phase).toBe("ready");
+        expect(state.getSnapshot().summary.items).toEqual(items);
+        expect(state.getSnapshot().summary.groupName).toBe("台北約會餐廳");
       });
 
       test("should restore the summary and storage when Undo is clicked", () => {
@@ -1033,7 +1065,11 @@ describe("Gemini Component", () => {
       expect(geminiEmptyMessage.classList.contains("d-none")).toBe(false);
       expect(apiButton.classList.contains("d-none")).toBe(false);
       expect(clearButtonSummary.disabled).toBe(true);
-      expect(chrome.storage.local.remove).toHaveBeenCalledWith(["summaryList", "timestamp"]);
+      expect(chrome.storage.local.remove).toHaveBeenCalledWith([
+        "summaryList",
+        "summaryGroupName",
+        "timestamp",
+      ]);
     });
 
     test("should keep valid summary data (less than 24 hours old)", () => {
@@ -1370,7 +1406,11 @@ describe("Gemini Component", () => {
       await wait(50);
 
       // Verify the main flow
-      expect(chrome.storage.local.remove).toHaveBeenCalledWith(["summaryList", "timestamp"]);
+      expect(chrome.storage.local.remove).toHaveBeenCalledWith([
+        "summaryList",
+        "summaryGroupName",
+        "timestamp",
+      ]);
       expect(geminiEmptyMessage.classList.contains("shineText")).toBe(true);
 
       expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
@@ -1990,6 +2030,31 @@ describe("Gemini Component", () => {
       expect(() => {
         geminiInstance.createSummaryList(mockResponse);
       }).toThrow("No summary items found in response");
+    });
+
+    test("should parse and persist data-group-name from summary ul", () => {
+      const mockResponse = `
+                <ul class="list-group d-flex" data-group-name="  ✨  台北約會餐廳  ">
+                    <li class="summary-list">
+                        <span>培皮諾小館</span>
+                        <span class="d-none">台北</span>
+                    </li>
+                </ul>
+            `;
+      mockChromeStorage({ favoriteList: [] });
+
+      geminiInstance.createSummaryList(mockResponse, "req-group");
+
+      expect(chrome.storage.local.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summaryList: [{ name: "培皮諾小館", clue: "台北" }],
+          summaryGroupName: "台北約會餐廳",
+        })
+      );
+      expect(geminiInstance.parseSummaryResponse(mockResponse)).toEqual({
+        items: [{ name: "培皮諾小館", clue: "台北" }],
+        groupName: "台北約會餐廳",
+      });
     });
 
     test("should strip injected markup from summary items", () => {

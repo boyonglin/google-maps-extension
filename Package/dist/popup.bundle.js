@@ -106,6 +106,16 @@ function summaryItems(value) {
     }));
 }
 
+function summaryGroupName(value) {
+  return typeof value === "string"
+    ? value
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^✨\s*/, "")
+        .trim()
+    : "";
+}
+
 // Shared TTL check for hydrateSnapshot, reducer, and external callers
 function isSummaryFresh(items, timestamp, now) {
   return (
@@ -128,6 +138,7 @@ function initialPopupSnapshot() {
     summary: {
       phase: "empty",
       items: [],
+      groupName: "",
       errorKey: null,
       estimateSeconds: null,
       requestId: null,
@@ -167,6 +178,7 @@ function hydrateSnapshot(current, payload = {}) {
           ...current.summary,
           phase: "ready",
           items: persistedSummary,
+          groupName: summaryGroupName(payload.summaryGroupName),
           timestamp,
         }
       : { ...initialPopupSnapshot().summary },
@@ -254,6 +266,7 @@ function reducePopupState(current, action = {}) {
           ...current.summary,
           phase: "ready",
           items: summaryItems(action.items),
+          groupName: summaryGroupName(action.groupName),
           errorKey: null,
           estimateSeconds: null,
           requestId: null,
@@ -288,6 +301,7 @@ function reducePopupState(current, action = {}) {
               ...initialPopupSnapshot().summary,
               phase: "ready",
               items,
+              groupName: summaryGroupName(action.groupName),
               timestamp,
             },
           }
@@ -638,8 +652,16 @@ class ContextMenuUtil {
   }
 
   static getListInfo(firstItem) {
-    if (firstItem.classList.contains("summary-list"))
-      return { type: "summary", groupTitle: "✨", groupColor: "purple" };
+    if (firstItem.classList.contains("summary-list")) {
+      const rawGroupName =
+        typeof state?.getSnapshot === "function" ? state.getSnapshot().summary?.groupName : "";
+      const groupName = typeof rawGroupName === "string" ? rawGroupName.trim() : "";
+      return {
+        type: "summary",
+        groupTitle: groupName || "✨",
+        groupColor: "purple",
+      };
+    }
     if (firstItem.classList.contains("history-list"))
       return { type: "history", groupTitle: "🕓", groupColor: "green" };
     if (firstItem.classList.contains("favorite-list"))
@@ -1544,7 +1566,7 @@ class Gemini {
   beginSummary(originTabId = null) {
     const requestId = this.nextSummaryRequestId();
     this.getStore().dispatch({ type: "SUMMARY_START", requestId, originTabId });
-    chrome.storage.local.remove(["summaryList", "timestamp"]);
+    chrome.storage.local.remove(["summaryList", "summaryGroupName", "timestamp"]);
     return requestId;
   }
 
@@ -1618,12 +1640,12 @@ class Gemini {
     clearButtonSummary.addEventListener("click", () => {
       if (window.Analytics)
         window.Analytics.trackFeatureClick("clear_summary", "clearButtonSummary");
-      const { items, timestamp } = this.getStore().getSnapshot().summary;
+      const { items, groupName, timestamp } = this.getStore().getSnapshot().summary;
 
-      chrome.storage.local.remove(["summaryList", "timestamp"]);
+      chrome.storage.local.remove(["summaryList", "summaryGroupName", "timestamp"]);
       this.getStore().dispatch({ type: "SUMMARY_CLEAR" });
 
-      if (items.length > 0) this._startUndoWindow(items, timestamp);
+      if (items.length > 0) this._startUndoWindow(items, timestamp, groupName);
     });
 
     undoButtonSummary.addEventListener("click", () => {
@@ -1673,8 +1695,8 @@ class Gemini {
   }
 
   // Swaps clearButtonSummary for undoButtonSummary; reverts after 6s if unused.
-  _startUndoWindow(items, timestamp) {
-    this._undoWindow.start({ items, timestamp });
+  _startUndoWindow(items, timestamp, groupName = "") {
+    this._undoWindow.start({ items, timestamp, groupName });
     this.render(this.getStore().getSnapshot());
   }
 
@@ -1687,10 +1709,16 @@ class Gemini {
     // leaves stale pre-clear data in storage that resurrects on next popup open.
     if (this.getStore().getSnapshot().summary.phase === "generating") return;
 
-    chrome.storage.local.set({ summaryList: pending.items, timestamp: pending.timestamp });
+    const restored = {
+      summaryList: pending.items,
+      timestamp: pending.timestamp,
+      ...(pending.groupName ? { summaryGroupName: pending.groupName } : {}),
+    };
+    chrome.storage.local.set(restored);
     this.getStore().dispatch({
       type: "SUMMARY_STORAGE_SET",
       items: pending.items,
+      groupName: pending.groupName || "",
       timestamp: pending.timestamp,
     });
   }
@@ -1760,25 +1788,39 @@ class Gemini {
 
   // Clear stale summary data
   clearExpiredSummary() {
-    chrome.storage.local.get(["summaryList", "timestamp", "favoriteList"], (result) => {
-      const items = Array.isArray(result.summaryList) ? result.summaryList : [];
-      const timestamp = Number(result.timestamp);
-      const now = Date.now();
-      if (State.isSummaryFresh(items, timestamp, now)) {
-        this.getStore().dispatch({ type: "SUMMARY_STORAGE_SET", items, timestamp });
-      } else {
-        this.getStore().dispatch({ type: "SUMMARY_STORAGE_SET", items: [] });
-        if (items.length || result.timestamp != null) {
-          chrome.storage.local.remove(["summaryList", "timestamp"]);
+    chrome.storage.local.get(
+      ["summaryList", "summaryGroupName", "timestamp", "favoriteList"],
+      (result) => {
+        const items = Array.isArray(result.summaryList) ? result.summaryList : [];
+        const groupName =
+          typeof result.summaryGroupName === "string" ? result.summaryGroupName : "";
+        const timestamp = Number(result.timestamp);
+        const now = Date.now();
+        if (State.isSummaryFresh(items, timestamp, now)) {
+          this.getStore().dispatch({
+            type: "SUMMARY_STORAGE_SET",
+            items,
+            groupName,
+            timestamp,
+          });
+        } else {
+          this.getStore().dispatch({ type: "SUMMARY_STORAGE_SET", items: [] });
+          if (items.length || result.timestamp != null || result.summaryGroupName != null) {
+            chrome.storage.local.remove(["summaryList", "summaryGroupName", "timestamp"]);
+          }
         }
       }
-    });
+    );
   }
 
   // Parse LLM output to prevent prompt injection
-  parseSummaryItems(response) {
+  parseSummaryResponse(response) {
     const doc = new DOMParser().parseFromString(response, "text/html");
     const normalize = (text) => text.replace(/\s+/g, " ").trim();
+    const ul = doc.querySelector("ul");
+    const groupName = normalize(ul?.getAttribute("data-group-name") || "")
+      .replace(/^✨\s*/, "")
+      .trim();
     const items = [];
     doc.querySelectorAll("li").forEach((li) => {
       const spans = Array.from(li.children).filter((el) => el.tagName === "SPAN");
@@ -1786,7 +1828,11 @@ class Gemini {
       const clue = spans[1] ? normalize(spans[1].textContent) : "";
       if (name) items.push({ name, clue });
     });
-    return items;
+    return { items, groupName };
+  }
+
+  parseSummaryItems(response) {
+    return this.parseSummaryResponse(response).items;
   }
 
   buildSummaryListElement(summaryList) {
@@ -1958,7 +2004,7 @@ class Gemini {
   }
 
   createSummaryList(response, requestId = null) {
-    const summaryItems = this.parseSummaryItems(response);
+    const { items: summaryItems, groupName } = this.parseSummaryResponse(response);
     if (summaryItems.length === 0) {
       throw new Error("No summary items found in response");
     }
@@ -1968,6 +2014,7 @@ class Gemini {
       type: "SUMMARY_SUCCESS",
       requestId,
       items: summaryItems,
+      groupName,
       timestamp,
     });
     // Don't persist summaries in incognito mode
@@ -1975,6 +2022,7 @@ class Gemini {
       if (!isIncognito) {
         chrome.storage.local.set({
           summaryList: summaryItems,
+          summaryGroupName: groupName,
           timestamp,
         });
       }
@@ -3146,6 +3194,7 @@ async function hydratePopup() {
     searchHistoryList: warmState.searchHistoryList || [],
     favoriteList: warmState.favoriteList || [],
     summaryList: warmState.summaryList || [],
+    summaryGroupName: warmState.summaryGroupName || "",
     timestamp: warmState.timestamp ?? null,
     lastActiveTab: warmState.lastActiveTab,
     geminiApiKey: warmState.geminiApiKey || "",
@@ -3153,14 +3202,17 @@ async function hydratePopup() {
     now: Date.now(),
   };
 
-  const hadPersistedSummary = payload.summaryList.length > 0 || payload.timestamp != null;
+  const hadPersistedSummary =
+    payload.summaryList.length > 0 ||
+    payload.timestamp != null ||
+    Boolean(payload.summaryGroupName);
   const timestamp = Number(payload.timestamp);
   const persistedSummaryIsValid = State.isSummaryFresh(payload.summaryList, timestamp, payload.now);
 
   state.dispatch({ type: "HYDRATE", payload });
 
   if (hadPersistedSummary && !persistedSummaryIsValid) {
-    chrome.storage.local.remove(["summaryList", "timestamp"]);
+    chrome.storage.local.remove(["summaryList", "summaryGroupName", "timestamp"]);
   }
 
   gemini.fetchAPIKey(payload.geminiApiKey);
@@ -3332,10 +3384,16 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     state.dispatch({ type: "HISTORY_SET", items: changes.searchHistoryList.newValue || [] });
   }
 
-  if (changes.summaryList) {
+  if (changes.summaryList || changes.summaryGroupName) {
+    const nextGroupName = changes.summaryGroupName
+      ? changes.summaryGroupName.newValue || ""
+      : state.getSnapshot().summary.groupName;
     state.dispatch({
       type: "SUMMARY_STORAGE_SET",
-      items: changes.summaryList.newValue || [],
+      items: changes.summaryList
+        ? changes.summaryList.newValue || []
+        : state.getSnapshot().summary.items,
+      groupName: nextGroupName,
       timestamp: changes.timestamp?.newValue ?? state.getSnapshot().summary.timestamp,
     });
   }

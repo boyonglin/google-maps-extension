@@ -15,6 +15,16 @@ function summaryItems(value) {
     }));
 }
 
+function summaryGroupName(value) {
+  return typeof value === "string"
+    ? value
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^✨\s*/, "")
+        .trim()
+    : "";
+}
+
 // Shared TTL check for hydrateSnapshot, reducer, and external callers
 function isSummaryFresh(items, timestamp, now) {
   return (
@@ -37,6 +47,7 @@ function initialPopupSnapshot() {
     summary: {
       phase: "empty",
       items: [],
+      groupName: "",
       errorKey: null,
       estimateSeconds: null,
       requestId: null,
@@ -76,6 +87,7 @@ function hydrateSnapshot(current, payload = {}) {
           ...current.summary,
           phase: "ready",
           items: persistedSummary,
+          groupName: summaryGroupName(payload.summaryGroupName),
           timestamp,
         }
       : { ...initialPopupSnapshot().summary },
@@ -163,6 +175,7 @@ function reducePopupState(current, action = {}) {
           ...current.summary,
           phase: "ready",
           items: summaryItems(action.items),
+          groupName: summaryGroupName(action.groupName),
           errorKey: null,
           estimateSeconds: null,
           requestId: null,
@@ -197,6 +210,7 @@ function reducePopupState(current, action = {}) {
               ...initialPopupSnapshot().summary,
               phase: "ready",
               items,
+              groupName: summaryGroupName(action.groupName),
               timestamp,
             },
           }

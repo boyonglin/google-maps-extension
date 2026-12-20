@@ -144,8 +144,16 @@ class ContextMenuUtil {
   }
 
   static getListInfo(firstItem) {
-    if (firstItem.classList.contains("summary-list"))
-      return { type: "summary", groupTitle: "✨", groupColor: "purple" };
+    if (firstItem.classList.contains("summary-list")) {
+      const rawGroupName =
+        typeof state?.getSnapshot === "function" ? state.getSnapshot().summary?.groupName : "";
+      const groupName = typeof rawGroupName === "string" ? rawGroupName.trim() : "";
+      return {
+        type: "summary",
+        groupTitle: groupName || "✨",
+        groupColor: "purple",
+      };
+    }
     if (firstItem.classList.contains("history-list"))
       return { type: "history", groupTitle: "🕓", groupColor: "green" };
     if (firstItem.classList.contains("favorite-list"))

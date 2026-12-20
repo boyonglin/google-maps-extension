@@ -484,6 +484,34 @@ describe("ContextMenuUtil", () => {
       expect(result).toEqual({ groupTitle: "✨", groupColor: "purple" });
     });
 
+    test("should include AI summary group name when present in state", () => {
+      const item = document.createElement("div");
+      item.className = "summary-list";
+      global.state.getSnapshot = jest.fn(() => ({
+        summary: { groupName: "台北約會餐廳" },
+      }));
+
+      const result = ContextMenuUtil.getGroupInfo(item);
+
+      expect(result).toEqual({ groupTitle: "台北約會餐廳", groupColor: "purple" });
+
+      delete global.state.getSnapshot;
+    });
+
+    test("should fall back to sparkle icon when AI summary group name is empty", () => {
+      const item = document.createElement("div");
+      item.className = "summary-list";
+      global.state.getSnapshot = jest.fn(() => ({
+        summary: { groupName: "   " },
+      }));
+
+      const result = ContextMenuUtil.getGroupInfo(item);
+
+      expect(result).toEqual({ groupTitle: "✨", groupColor: "purple" });
+
+      delete global.state.getSnapshot;
+    });
+
     test("should return green group for history-list", () => {
       const item = document.createElement("div");
       item.className = "history-list";

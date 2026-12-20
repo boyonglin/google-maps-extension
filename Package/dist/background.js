@@ -596,7 +596,7 @@ function callApi(prompt, content, apiKey, sendResponse, isVideoUri = false) {
       }
       const generatedText = data.candidates[0].content.parts[0].text;
       if (generatedText.includes("<ul")) {
-        const regex = /<ul class="list-group d-flex">[\s\S]*?<\/ul>/;
+        const regex = /<ul\b[^>]*class="list-group d-flex"[^>]*>[\s\S]*?<\/ul>/;
         const match = generatedText.match(regex);
         sendResponse(match ? match[0] : generatedText);
       } else {

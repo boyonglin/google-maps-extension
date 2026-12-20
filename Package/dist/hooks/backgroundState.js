@@ -34,6 +34,7 @@ export const DEFAULTS = Object.freeze({
   videoSummaryToggle: false,
   historyMax: 10,
   summaryList: [],
+  summaryGroupName: "",
   timestamp: null,
   lastActiveTab: "history",
 });
